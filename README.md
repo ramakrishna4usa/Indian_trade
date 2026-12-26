@@ -1,216 +1,140 @@
-# The Day Trader skill
+# Indian Trade
 
-11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
+Indian market adaptation of [Jake Schincariol's Day Trader skill](https://github.com/Jakeschincariol/day-trader-skill), under the original MIT license. The upstream Python scripts and fixtures remain intact in the root `trader-*` directories; they are US-only legacy tools, not Indian order execution tools. For Indian trading, use **`python -m indian_trade`** or the new Indian Trade skill. Do not run the old Alpaca broker script with Indian plans.
 
-Free, MIT, no signup, no API key. The tools are plain Python that read free
-public data: Yahoo Finance charts, Nasdaq Trader's symbol lists, SEC EDGAR
-and the House Clerk.
+## Status and safety
 
-One scans thousands of charts for setups. Another tracks breaking news on
-every stock you watch. One watches a setup bar by bar and tells you the moment
-to get in, and another sets your stop and your target before you do. And the
-craziest one is the Time Machine: before you risk a dollar, it replays the
-rest of the session 10,000 times from the stock's own recent bars, plus every
-past day the same setup fired, and tells you the honest odds.
+Research/backtesting and local paper trading only. The Kite adapter can authenticate, read quotes, candles, instrument metadata and account information, and optionally stream market data. It has **no real order placement, cancellation or modification method**. Never supply secrets in chat, GitHub, command-line arguments or logs. No strategy guarantees profitability. Before any real-order implementation, separately verify current Zerodha/API entitlements, exchange/SEBI retail-algo requirements, margins, broker restrictions and order lifecycle handling.
 
-And no trade goes through until you say yes. Nothing in this pack can place
-an order on its own. Paper trading is the default.
+| Original skill | Indian workflow |
+|---|---|
+| Scanner | `universe`, `scan` (daily setups and ORB) |
+| Entry | `entry` (complete 5-minute opening-range breakout signals) |
+| Exit | `plan` (tick-aligned stop, target) |
+| Time Machine | `simulate` (upstream resampling), `backtest` (historical ORB) |
+| Risk and Budget | `ticket` (INR loss, lot, cash, cost, daily limit, freshness checks) |
+| Broker | `approve` (explicit exact-ticket approval, **local paper fill only**) |
+| Alerts | `monitor`, `stream` (read-only prices/ticks); `journal` |
+| News | `news` (unofficial Yahoo India RSS; optional offline RSS) |
+| Analyst | `earnings` (normalized exchange-results CSV) |
+| Pelosi tracker | `events` (normalized NSE/BSE news, announcements, bulk/block/insider transactions CSV) |
 
-> **Looking for the original Trader skill?** Copy an investor's 13F, the
-> stock screener, tax lots and rebalancing live in
-> [github.com/Jakeschincariol/trader-skill](https://github.com/Jakeschincariol/trader-skill).
-> This repo is its day-trading sequel: the Trader skill v2.
+Option chain and same-expiry multi-leg payoff analysis are additional commands. Options and futures instruments are discovered from Kite's master, not guessed. Live orders, margin/short/futures paper execution and automated multi-leg execution are deliberately unavailable. Cash equity and individual long-option paper plans are supported; index symbols themselves cannot be ordered. Cash-only sizing is conservative and is not a broker margin calculation. No US PDT or dollar limits are applied to the Indian workflow.
 
-## Install
+## Windows setup
 
-Paste this into Claude:
+Python 3.10+ is required for the Indian package. Core commands are standard-library Python.
+In PowerShell, from your clone:
 
-```
-https://github.com/Jakeschincariol/day-trader-skill
-
-install skill
-```
-
-Or as a plugin, in Claude Code:
-
-```
-/plugin marketplace add Jakeschincariol/day-trader-skill
-/plugin install day-trader-skill@day-trader-skill
+```powershell
+git switch indian-market-integration
+Copy-Item india.config.example.json india.config.json
+python -m indian_trade --help
+python -m unittest discover -s tests -p test_indian_trade.py -v
+python -m indian_trade clock
 ```
 
-Claude Code namespaces plugin skills, so installed as a plugin they show up as
-`/day-trader-skill:trader-scanner` and so on. Copy the folders instead if you want
-plain `/trader-scanner`:
+Edit the local config to your own capital and risk limits before using it. Example capital, thresholds, fee basis points and flat fees are **illustrative, not recommended trading settings or current statutory rates**. Costs are user-supplied estimates for both sides, not exact Zerodha/STT/GST/stamp-duty computation. Review charge schedules and choose realistic slippage. Gaps and execution issues can exceed stop-based estimated risk.
 
-```bash
-git clone https://github.com/Jakeschincariol/day-trader-skill.git
-cp -r day-trader-skill/trader-* ~/.claude/skills/
+### Kite Connect login (manual)
+
+1. Create your Kite Connect developer app and configure its redirect URL and market-data entitlement.
+2. Set the API key locally in PowerShell, then start the login flow:
+   ```powershell
+   $env:KITE_API_KEY = "YOUR_API_KEY"
+   python -m indian_trade login
+   ```
+3. Open the URL printed in the terminal, sign in normally on Kite, and copy only the short-lived request token from your redirect URL. The terminal prompts for the secret and request token without echoing them. It exchanges them and saves the access token in `.indian-local/session.json` (ignored by Git). On Windows restrict folder permissions to your account. Alternatively set `KITE_ACCESS_TOKEN` locally.
+4. The session expires per Kite's login rules; run the manual login again when required. Never automate 2FA, share tokens or print private account details in public.
+
+```powershell
+python -m indian_trade quote NIFTY BANKNIFTY NSE:INFY
+python -m indian_trade account
+python -m indian_trade universe --group fno --out .indian-local/fno.txt
+python -m indian_trade scan --watchlist .indian-local/fno.txt --limit 25
+python -m indian_trade scan NSE:INFY NSE:RELIANCE --mode orb
 ```
 
-Project-local instead of global: copy the same folders into your repo's
-`.claude/skills/`. No Claude Code at all? Paste any single `SKILL.md` at the
-top of a chat and it runs as a mode. You lose the Python tools, but the method
-works.
+The watchlist accepts one exchange-qualified symbol per line (or SYMBOL|Name). Use the current exchange-published NIFTY 50/NIFTY 500 constituents as a watchlist; the package never pretends all NSE shares are index members. The F&O universe matches unexpired derivative names to cash underlyings, and may omit special naming cases. A scan is paced sequentially; a large universe will take time and may encounter rate limits. Kite historical candle polling is a research tool, not exchange tick-level live execution.
 
-The tools need Python 3.8 or newer. Nothing to pip install. The SEC tools
-(news filings, the analyst) ask you to identify yourself: put your name and
-email in `trader/config.json` (`"sec_user_agent": "Your Name you@example.com"`)
-or in the `SEC_USER_AGENT` environment variable.
+### Trade research and paper workflow
 
-## The eleven
+During the normal session, for a chosen stock with a current valid signal:
 
-| command | job | what it does |
-| --- | --- | --- |
-| `/trader-scanner` | Chart Scanner | Scans thousands of charts for setups: opening-range breakouts, flags, oversold bounces. |
-| `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
-| `/trader-entry` | Entry Timer | Watches a setup bar by bar and tells you the moment to get in. |
-| `/trader-exit` | Exit Planner | Sets your stop and your target before you enter, so you know when to get out. |
-| `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
-| `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
-| `/trader-budget` | Budget Manager | Sizes every position to your budget and your max loss per trade. |
-| `/trader-broker` | Order Executor | Sends approved orders to your broker, paper trading by default, never without your yes. |
-| `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
-| `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
-| `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
-
-## How to use it
-
-Everything lands in a `trader/` folder in your project, and each skill reads
-what the last one wrote:
-
-```
-scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
-alerts: stop, target, flat by the close                                       (while it is open)
-news / analyst / pelosi                                                        (on a schedule)
+```powershell
+python -m indian_trade entry NSE:INFY
+python -m indian_trade plan NSE:INFY --out .indian-local/plan.json
+python -m indian_trade simulate .indian-local/plan.json --out .indian-local/simulation.json
+python -m indian_trade backtest NSE:INFY --days 90 --qty 1
+python -m indian_trade ticket .indian-local/plan.json --out .indian-local/ticket.json
 ```
 
-An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
+Review the ticket's cash requirement, quantity, stop, target and risk. If you explicitly decide to simulate the trade, copy the exact approval ID:
 
-1. **`/trader-scanner`** at 10:15 AM ET: of the 231 charts in the reel's
-   scan, 42 had closed above their 15-minute opening range. TSLA is one: range 354.47 to 362.18,
-   the 10:10 candle closed at 364.18, 0.55 % over the top.
-2. **`/trader-news`**: the morning's TSLA headlines, in New York time
-   ("Tesla-SpaceX Merger Mania Strikes Wall Street Ahead of Earnings", 8:04,
-   tagged earnings and deal). Tesla reports this week: a day trade is out
-   before the close, so it is not exposed to the report.
-3. **`/trader-entry`** watched TSLA bar by bar. At 10:12 it said waiting (the
-   10:10 bar was still forming). At 10:15 it said triggered: the first
-   5-minute close above the range, 364.18.
-4. **`/trader-exit`** set the plan before the entry: stop at the range's
-   midpoint, 358.32, so 5.86 a share at risk; target one times that risk,
-   370.04; flat by 3:55 PM either way.
-5. **`/trader-timemachine`** replayed the rest of the day 10,000 times, each
-   5-minute candle drawn from TSLA's own candles at that time of day over the
-   previous 59 sessions (seed 19, so anyone can repeat it): target first
-   29.4 %, stop first 25.5 %, still open at the close 45.1 %. It also re-ran
-   the same rule on those 59 real sessions: it fired 33 times, 13 hit the
-   target, 15 the stop, 5 neither. Its verdict: close to a coin flip. That is
-   the point of looking before you risk a dollar.
-6. **`/trader-budget`** with a $5,000 account and a $50 max loss per trade:
-   50 / 5.86 = 8 shares ($2,913.44). If the stop fills at 358.32, the loss is
-   $46.88. It writes one bracket order: buy 8 TSLA, stop-loss 358.32,
-   take-profit 370.04.
-7. **`/trader-risk`** checks it against your limits: the max loss, the daily
-   loss limit, trades per day, reward to risk, the entry window, position
-   size and cash. PASS or BLOCK, with the reason.
-8. **`/trader-broker`** shows you the ticket in plain words. You type yes for
-   that exact order. Claude calls your brokerage connector (Alpaca's MCP
-   server, paper account by default), and Claude's own "Allow once / Deny"
-   card asks you one more time.
-9. **`/trader-alerts`** rings on the stop, the target and at 3:55 PM to
-   flatten whatever is still open.
-
-## The tools
-
-All standard-library Python. The data tools read public endpoints and are
-polite about it.
-
-```bash
-python3 trader-scanner/scan.py universe                                # ~5,900 US stocks, Nasdaq Trader
-python3 trader-scanner/scan.py daily                                   # pre-market setups, whole universe
-python3 trader-scanner/scan.py orb --at 10:15                          # opening-range breakouts so far
-python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
-python3 trader-entry/entry.py check TSLA --setup orb                   # waiting / triggered / expired
-python3 trader-entry/entry.py watch TSLA --every 30                    # bar by bar until it triggers
-python3 trader-exit/exit.py plan --stop or-mid --target 1R --write     # -> trader/plan.json
-python3 trader-timemachine/timemachine.py run --write                  # 10,000 replays + the history
-python3 trader-budget/size.py --write                                  # -> trader/orders.json
-python3 trader-risk/check.py                                           # PASS / BLOCK per order
-python3 trader-broker/ticket.py show                                   # the tickets, READY or not
-python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
-python3 trader-alerts/alerts.py check                                  # rings what hit, once
-python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
-python3 trader-pelosi/ptr.py index --member pelosi                     # her PTRs this year
+```powershell
+$ticket = Get-Content .indian-local/ticket.json -Raw | ConvertFrom-Json
+python -m indian_trade approve .indian-local/ticket.json --approval-id $ticket.approval_id
+python -m indian_trade monitor --every 10 --cycles 60
+python -m indian_trade journal
 ```
 
-```bash
-python3 -m unittest discover -s tests -v
+Approval rechecks the exact ticket with fresh prices and current ledger limits and blocks duplicate fills or changed risk. The simulated entry is at the proposed limit (conservative when below the quote-adjusted cap). Monitor only acts when explicitly running and when a fresh price is available; it is **not an exchange stop order**. If the process or feed fails, positions may remain unresolved and later new entries are blocked. Backtests buy at the following bar's open, include user-assumed costs and slippage, and prioritize a stop when both stop/target appear inside one candle. They do not compound capital or simulate exchange order queues. The Monte Carlo model is retained from upstream and assumes ideal stop/target fills; use it as a scenario model, not as a calibrated forecast.
+
+### Options
+
+```powershell
+python -m indian_trade chain NIFTY --spot 22000 --strikes 10
+python -m indian_trade chain BANKNIFTY --spot 48000
 ```
 
-The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
-for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
-TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
-real XBRL facts. They reproduce every number in the example above.
+The spot inputs are examples only; use an observed underlying value. Chain displays LTP, OI, volume, bid/ask depth and quote timestamps as available. Missing quotes remain missing, not zero. Expiry dates/lot sizes/tick sizes come from the master. For payoff, create a local JSON array with exact option symbols from the chain, for example each leg has `symbol`, `side` ("buy" or "sell"), `lots` (positive integer), and `premium` (positive INR per unit). Then:
 
-## Fine print
-
-**Not financial advice.** This is software that reads public data and does
-arithmetic. It does not know your situation and it cannot see the future.
-Most people who day trade lose money. You can lose money. Decide for
-yourself, and talk to a licensed professional if you need advice.
-
-**No trade goes through until you say yes.** Only `/trader-broker` can lead to
-an order, and only after `/trader-risk` passes that exact order and you type
-yes for it in the chat. Set your brokerage tool to "Needs approval" in Claude
-(Customize, Connectors, tool permissions), never "Always allow", so Claude's
-own "Allow once / Deny" card is a second check. No options, margin, short
-selling or leverage unless you turn them on.
-
-**Paper first.** `"paper": true` is the default in `config.example.json`, and
-Alpaca's MCP server defaults to its paper account. Keys live in environment
-variables, never in the chat.
-
-**The Time Machine is a simulation, not a prediction.** It is built from the
-stock's own last 60 days of 5-minute bars. The future can do things those 60
-days never did: an earnings report, a halt, a headline. Treat its odds as a
-reality check, never as a promise.
-
-**A stop is a plan, not a guarantee.** In a fast market or across a gap, a
-stop order can fill well past its price. The max loss shown is the loss at
-the stop price.
-
-**The data is free and unofficial.** Yahoo Finance's chart endpoint is not an
-official API: it can lag, change or rate-limit you. The scanner and the entry
-timer read 1-minute or 5-minute bars, not every tick. Check anything that
-matters against your broker before you act on it.
-
-**Day-trading rules.** FINRA removed the $25,000 pattern-day-trader minimum
-on June 4, 2026 (Regulatory Notice 26-10), and brokers may phase the change
-in until October 20, 2027, so yours may still apply the old rule. If it does,
-set `"pdt_guard": true` and `/trader-risk` counts your day trades.
-
-**Congress's trades are public, not inside information.** Members must disclose
-trades over $1,000 within 45 days (the STOCK Act). The Pelosi skill reads those
-public filings the minute they post.
-
-**Taxes.** Day-trading gains are short-term gains, and frequent trading makes
-wash sales likely. Nothing here is tax advice.
-
-## Files
-
-```
-trader-scanner/     SKILL.md, scan.py
-trader-news/        SKILL.md, news.py
-trader-entry/       SKILL.md, entry.py
-trader-exit/        SKILL.md, exit.py
-trader-timemachine/ SKILL.md, timemachine.py
-trader-risk/        SKILL.md, check.py
-trader-budget/      SKILL.md, size.py, config.example.json, targets.example.json
-trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
-trader-alerts/      SKILL.md, alerts.py, alerts.example.json
-trader-analyst/     SKILL.md, facts.py, metrics.example.json
-trader-pelosi/      SKILL.md, ptr.py
-tests/              unittest suite + offline fixtures
+```powershell
+python -m indian_trade payoff .indian-local/legs.json --spots 21500 22000 22500
 ```
 
-MIT. Made by [Jake Schincariol](https://opusjake.ai).
+A same-expiry combination can represent long straddle, strangle, vertical spread, butterfly or iron condor. Payoff is at expiry only, excludes costs/margin/exercise and cannot handle calendar spreads. No historical option premium is invented. Expired options require an independently retained actual historical instrument and candle dataset; current Kite instrument snapshots do not substitute for these. Historical contract-token reuse is a reason to retain dated snapshots.
+
+### News, company results, disclosures and streaming
+
+```powershell
+python -m indian_trade news NSE:INFY NSE:RELIANCE --hours 24
+python -m indian_trade events .indian-local/announcements.csv --symbols NSE:INFY
+python -m indian_trade earnings .indian-local/results.csv NSE:INFY
+python -m pip install -r requirements-kite.txt
+python -m indian_trade stream NSE:INFY NSE:RELIANCE
+```
+
+CSV events fields: `symbol,timestamp,category,title,source_url`.
+CSV earnings fields: `symbol,period_end,revenue_inr,net_profit_inr,eps_inr,source_url`.
+Normalize dates/amount units and export or enter official NSE/BSE filing, deal or results data. These commands do not scrape exchange-protected endpoints or claim live corporate feed integration. The Yahoo RSS feed is unofficial and may be unavailable or incomplete. WebSocket streaming uses the optional SDK and does not build trading candles or submit orders. Normal clock is IST 09:15–15:30. The included NSE capital-market calendar covers published 2026–27 closure dates, excluding special sessions, and can be supplemented through `extra_closed`. Verify BSE/F&O holidays and any revised/special days separately before using the workflows. Unknown calendar years fail closed.
+
+## Offline testing
+
+Pass `--fixture` before a command, optionally with `--as-of` using a timezone-aware ISO format. Fixture JSON has `instruments` (Kite master-style objects), `candles` (exchange-qualified symbol -> interval -> rows of [timestamp, O,H,L,C,volume, optional OI]), and `quotes` (symbol -> full quote objects with last_price and timestamp). Optional `scenario_id` identifies successive fixture snapshots. Offline news requires an RSS file. Fixture and Kite paper ledgers are isolated. Use a new explicitly named ledger for a different fixture/config.
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The upstream suite remains US-fixture regression coverage. The Indian tests cover IST, holidays, candle completeness, simulation, historical replay, instrument metadata, payoff, risk, exact ticket approvals, duplicate blocking, fees and read-only API contracts. Live credentials/entitlements and actual exchange data must be tested locally by the user; this branch is not production-ready.
+
+## References
+
+- [Kite user authentication](https://kite.trade/docs/connect/v3/user/)
+- [Historical candles](https://kite.trade/docs/connect/v3/historical/)
+- [Instruments and market quotes](https://kite.trade/docs/connect/v3/market-quotes/)
+- [Kite streaming](https://kite.trade/docs/connect/v3/websocket/)
+- [NSE holidays](https://www.nseindia.in/resources/exchange-communication-holidays), [2026 circular](https://nsearchives.nseindia.in/content/circulars/CMTR71775.pdf), [2027 circular](https://nsearchives.nseindia.in/content/circulars/CMTR78111.pdf)
+- [SEBI retail algorithmic trading framework](https://www.sebi.gov.in/legal/circulars/feb-2025/safer-participation-of-retail-investors-in-algorithmic-trading_91614.html)
+- [Original README and attribution](README_UPSTREAM.md)
+
+### Quick synthetic demonstration (no API key required)
+
+```powershell
+python -m indian_trade --fixture examples/demo_fixture.json --as-of "2026-12-24T09:36:00+05:30" entry NSE:DEMO
+python -m indian_trade --fixture examples/demo_fixture.json --as-of "2026-12-24T09:36:00+05:30" plan NSE:DEMO --out .indian-local/demo-plan.json
+python -m indian_trade --fixture examples/demo_fixture.json --as-of "2026-12-24T09:36:00+05:30" --config india.config.example.json ticket .indian-local/demo-plan.json --out .indian-local/demo-ticket.json
+```
+
+This synthetic fixture is intentionally fictional, not NSE market data.

@@ -1,0 +1,64 @@
+{
+  "scenario_id": "synthetic-demo",
+  "note": "Synthetic data only. DEMO is not a real Kite instrument.",
+  "instruments": [
+    {
+      "exchange": "NSE",
+      "tradingsymbol": "DEMO",
+      "name": "DEMO",
+      "instrument_token": 999001,
+      "instrument_type": "EQ",
+      "lot_size": 1,
+      "tick_size": 0.05,
+      "expiry": "",
+      "strike": 0,
+      "segment": "NSE"
+    }
+  ],
+  "candles": {
+    "NSE:DEMO": {
+      "5m": [
+        [
+          "2026-12-24 09:15:00+05:30",
+          100,
+          101,
+          99,
+          100,
+          1000
+        ],
+        [
+          "2026-12-24 09:20:00+05:30",
+          100,
+          101,
+          99,
+          100,
+          1000
+        ],
+        [
+          "2026-12-24 09:25:00+05:30",
+          100,
+          101,
+          99,
+          100,
+          1000
+        ],
+        [
+          "2026-12-24 09:30:00+05:30",
+          102,
+          104,
+          101,
+          103,
+          1000
+        ]
+      ]
+    }
+  },
+  "quotes": {
+    "NSE:DEMO": {
+      "instrument_token": 999001,
+      "last_price": 103,
+      "timestamp": "2026-12-24T09:36:00+05:30",
+      "last_trade_time": "2026-12-24T09:36:00+05:30"
+    }
+  }
+}
