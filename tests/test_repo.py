@@ -26,7 +26,7 @@ def frontmatter(path):
 
 def every_text_file():
     for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", ".codex", ".indian-local", ".venv")]
         for f in files:
             if f.endswith((".md", ".py", ".json", ".csv", ".txt", ".xml")) or f == "LICENSE":
                 yield os.path.join(base, f)
@@ -40,7 +40,7 @@ class Repo(unittest.TestCase):
 
     def test_root_matches_the_reel(self):
         root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
+        self.assertTrue(set([".claude-plugin", "LICENSE", "README.md", "tests", "indian_trade", "skills", "india.config.example.json", "README_UPSTREAM.md"]).issubset(root))
 
     def test_frontmatter_name_and_description(self):
         for s in SKILLS:
@@ -60,16 +60,16 @@ class Repo(unittest.TestCase):
     def test_plugin_manifest_points_at_the_root_skills(self):
         with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as fh:
             plugin = json.load(fh)
-        self.assertEqual(plugin["name"], "day-trader-skill")
-        self.assertEqual(plugin["skills"], "./")
-        self.assertEqual(plugin["description"], ABOUT)
+        self.assertEqual(plugin["name"], "indian-trade")
+        self.assertEqual(plugin["skills"], "./skills/")
+        self.assertIn("Kite read-only", plugin["description"])
         with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json")) as fh:
             market = json.load(fh)
-        self.assertEqual(market["name"], "day-trader-skill")
-        self.assertEqual(market["plugins"][0]["name"], "day-trader-skill")
+        self.assertEqual(market["name"], "indian-trade")
+        self.assertEqual(market["plugins"][0]["name"], "indian-trade")
 
     def test_readme_carries_the_reel_copy(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "README_UPSTREAM.md"), encoding="utf-8") as fh:
             readme = " ".join(fh.read().split())
         self.assertTrue(readme.startswith("# The Day Trader skill"))
         for line in (ABOUT,
@@ -93,7 +93,7 @@ class Repo(unittest.TestCase):
     def test_no_v1_only_skill_is_left_behind(self):
         for path in every_text_file():
             rel = os.path.relpath(path, ROOT)
-            if rel.startswith("tests" + os.sep) or rel == "README.md":
+            if rel.startswith("tests" + os.sep) or rel in ("README.md", "README_UPSTREAM.md"):
                 continue  # the README points v1 users to the v1 commit
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()

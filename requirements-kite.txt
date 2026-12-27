@@ -1,0 +1,2 @@
+# Optional only: read-only WebSocket streaming via official Kite SDK.
+kiteconnect>=5,<6
