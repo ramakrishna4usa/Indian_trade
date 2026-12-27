@@ -39,12 +39,21 @@ Edit the local config to your own capital and risk limits before using it. Examp
 ### Kite Connect login (manual)
 
 1. Create your Kite Connect developer app and configure its redirect URL and market-data entitlement.
-2. Set the API key locally in PowerShell, then start the login flow:
+2. Create a local credentials file in the repository root (PowerShell):
    ```powershell
-   $env:KITE_API_KEY = "YOUR_API_KEY"
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+   Enter your own values, save and close Notepad:
+   ```dotenv
+   KITE_API_KEY=your_actual_api_key
+   KITE_API_SECRET=your_actual_api_secret
+   ```
+   The application reads this file automatically. Existing non-empty PowerShell environment variables take precedence. Use one setting per line, without PowerShell syntax; quotes are optional. The real .env is ignored by Git and is plaintext; restrict its file permissions to your account and never share it.
+   ```powershell
    python -m indian_trade login
    ```
-3. Open the URL printed in the terminal, sign in normally on Kite, and copy only the short-lived request token from your redirect URL. The terminal prompts for the secret and request token without echoing them. It exchanges them and saves the access token in `.indian-local/session.json` (ignored by Git). On Windows restrict folder permissions to your account. Alternatively set `KITE_ACCESS_TOKEN` locally.
+3. Open the URL printed in the terminal, sign in normally on Kite, and copy only the short-lived request token from your redirect URL. With the secret in .env, the terminal prompts only for the request token (without echoing it). It exchanges the token and saves the access token separately in `.indian-local/session.json` (ignored by Git). No need to put the access token in .env; an explicitly set `KITE_ACCESS_TOKEN` environment variable overrides the saved session.
 4. The session expires per Kite's login rules; run the manual login again when required. Never automate 2FA, share tokens or print private account details in public.
 
 ```powershell

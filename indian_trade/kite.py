@@ -20,6 +20,8 @@ from .market import Candle, Instrument, TradeError, now_ist, stamp, number
 
 BASE = "https://api.kite.trade"
 SESSION_FILE = Path(".indian-local/session.json")
+ENV_FILE = Path(".env")
+ENV_KEYS = ("KITE_API_KEY", "KITE_API_SECRET")
 INTERVALS = {"1m": "minute", "5m": "5minute", "15m": "15minute", "1d": "day"}
 ALIASES = {"NIFTY": "NSE:NIFTY 50", "BANKNIFTY": "NSE:NIFTY BANK",
            "INDIA VIX": "NSE:INDIA VIX", "SENSEX": "BSE:SENSEX"}
@@ -54,18 +56,51 @@ def _request(path, key, token=None, params=None, form=None, raw=False):
         raise TradeError("Invalid Kite response") from None
 
 
-def login_url():
-    key = os.getenv("KITE_API_KEY")
+def kite_credentials():
+    """Read only Kite credentials from the local .env; process env takes precedence.
+    Do not execute/interpolate the file or include its contents in errors.
+    """
+    values = {}
+    try:
+        lines = ENV_FILE.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        lines = []
+    except (OSError, UnicodeError):
+        raise TradeError("Cannot read .env; use a local UTF-8 text file") from None
+    for line_no, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if key not in ENV_KEYS:
+            continue
+        value = value.strip()
+        if not sep or key in values:
+            raise TradeError(f"Invalid or duplicate Kite setting on .env line {line_no}")
+        if value.startswith(("'", '"')):
+            if len(value) < 2 or value[-1] != value[0]:
+                raise TradeError(f"Unclosed quote on .env line {line_no}")
+            value = value[1:-1]
+        elif "#" in value:
+            value = value.split("#", 1)[0].strip()
+        values[key] = value
+    return {key: os.environ.get(key) or values.get(key) for key in ENV_KEYS}
+
+
+def login_url(key=None):
+    key = key or kite_credentials()["KITE_API_KEY"]
     if not key:
-        raise TradeError("Set KITE_API_KEY in your local environment")
+        raise TradeError("Set KITE_API_KEY in .env or your local environment")
     return "https://kite.zerodha.com/connect/login?" + urlencode({"v": 3, "api_key": key})
 
 
 def login():
-    """Manual browser login only; secret and request token never persist."""
-    print("Open this URL in your browser and log in manually:\n" + login_url())
-    key = os.environ["KITE_API_KEY"]
-    secret = os.getenv("KITE_API_SECRET") or getpass.getpass("Kite API secret: ")
+    """Manual browser login; request token is never persisted."""
+    credentials = kite_credentials()
+    key = credentials["KITE_API_KEY"]
+    print("Open this URL in your browser and log in manually:\n" + login_url(key))
+    secret = credentials["KITE_API_SECRET"] or getpass.getpass("Kite API secret: ")
     request_token = getpass.getpass("Request token from redirect (not the full URL): ").strip()
     if not secret or not request_token:
         raise TradeError("Missing login inputs")
@@ -141,7 +176,7 @@ class Catalog:
 class Kite:
     source = "kite"
     def __init__(self):
-        self.key = os.getenv("KITE_API_KEY")
+        self.key = kite_credentials()["KITE_API_KEY"]
         self.token = os.getenv("KITE_ACCESS_TOKEN")
         if self.key and not self.token and SESSION_FILE.exists():
             try:
@@ -151,7 +186,7 @@ class Kite:
             except (OSError, ValueError):
                 raise TradeError("Local Kite session cannot be read; log in again") from None
         if not self.key or not self.token:
-            raise TradeError("Kite credentials unavailable. Run login locally or set KITE_ACCESS_TOKEN.")
+            raise TradeError("Kite credentials unavailable. Set KITE_API_KEY in .env and run login locally.")
         self._catalog = None
         self._next_call = 0.0
 
